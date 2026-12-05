@@ -33,6 +33,9 @@ let keys = new Set<string>();
 let groups: number[][] = Array.from({ length: 10 }, () => []);
 let pending: string | null = null;
 let buildKind: number | null = null;
+let buildPage: "basic" | "adv" | null = null;
+let roomCode = "";
+let roomToken = "";
 let ws: WebSocket | null = null;
 let mySlot = 0;
 let room: any = null;
@@ -93,6 +96,11 @@ function connect(after: () => void) {
   ws = new WebSocket(`${proto}://${location.host}`);
   ws.binaryType = "arraybuffer";
   ws.onopen = after;
+  ws.onclose = () => {
+    if (mode !== "net" || !roomToken) return;
+    pushMsg("Disconnected. Reconnecting.");
+    setTimeout(() => connect(() => ws!.send(JSON.stringify({ type: "join", code: roomCode, token: roomToken }))), 1000);
+  };
   ws.onmessage = (ev) => {
     if (typeof ev.data !== "string") {
       prev = snap;
@@ -102,7 +110,13 @@ function connect(after: () => void) {
     }
     const msg = JSON.parse(ev.data);
     if (msg.type === "error") alert(msg.text);
-    if (msg.type === "joined") mySlot = msg.slot;
+    if (msg.type === "joined") {
+      mySlot = msg.slot;
+      roomCode = msg.code;
+      roomToken = msg.token;
+      sessionStorage.setItem("k1room", JSON.stringify({ code: roomCode, token: roomToken }));
+      if (msg.started && mode !== "net") beginNet();
+    }
     if (msg.type === "you") mySlot = msg.slot;
     if (msg.type === "room") { room = msg; drawLobby(); }
     if (msg.type === "started") beginNet();
@@ -265,13 +279,32 @@ let pendingAbility = "";
 
 function onKey(e: KeyboardEvent) {
   keys.add(e.key);
-  if (e.key === "Escape") { pending = null; buildKind = null; pendingAbility = ""; }
+  if (e.key === "Escape") { pending = null; buildKind = null; buildPage = null; pendingAbility = ""; }
   const ids = [...selected];
   const k = e.key.toLowerCase();
+  const first = snap?.units.find((u) => selected.has(u.id));
+  const info = first ? kind(first.kind) : undefined;
+  if (info?.worker && (k === "b" || k === "v")) { buildPage = k === "b" ? "basic" : "adv"; drawCard(); return; }
+  if (buildPage && info?.worker) {
+    const choice = buildChoice(snap?.race ?? 0, buildPage, k);
+    if (choice !== undefined) { buildKind = choice; buildPage = null; return; }
+  }
+  if (info?.building) {
+    const train = trainKey(info.name, k);
+    if (train !== undefined) { sendCmd({ op: "train", building: first!.id, kind: train }); return; }
+  }
+  if (info && !info.building && !info.worker) {
+    const ability = abilityKey(info.name, k);
+    if (ability) {
+      if (["stim", "siege", "cloak", "burrow", "mine"].includes(ability)) sendCmd({ op: "ability", ids, name: ability, target: 0, x: 0, y: 0 });
+      else { pending = "ability"; pendingAbility = ability; }
+      return;
+    }
+  }
   if (k === "a") pending = "amove";
-  if (k === "m") pending = "move";
+  if (k === "m" && !info?.worker) pending = "move";
   if (k === "p") pending = "patrol";
-  if (k === "s") sendCmd({ op: "stop", ids });
+  if (k === "s" && !info?.worker) sendCmd({ op: "stop", ids });
   if (k === "h") sendCmd({ op: "hold", ids });
   if (k === "g") {
     const mineral = snap?.units.find((u) => kind(u.kind)?.name === "Minerals");
@@ -364,6 +397,66 @@ function trainables(building: string): string[] {
     Hive: ["Drone", "Zergling", "Overlord", "Hydralisk", "Mutalisk", "Queen", "Ultralisk", "Defiler"],
   };
   return map[building] || [];
+}
+
+function kindId(name: string) {
+  return catalog.find((c) => c.name === name)?.id;
+}
+
+function buildChoice(race: number, page: "basic" | "adv", key: string): number | undefined {
+  const table: Record<string, string> = race === 0
+    ? (page === "basic"
+      ? { c: "Command Center", s: "Supply Depot", r: "Refinery", b: "Barracks", e: "Engineering Bay", t: "Missile Turret", u: "Bunker", a: "Academy" }
+      : { f: "Factory", s: "Starport", a: "Armory", i: "Science Facility" })
+    : race === 1
+      ? (page === "basic"
+        ? { n: "Nexus", p: "Pylon", a: "Assimilator", g: "Gateway", f: "Forge", c: "Photon Cannon", y: "Cybernetics Core", b: "Shield Battery" }
+        : { r: "Robotics Facility", s: "Stargate", c: "Citadel of Adun", t: "Templar Archives", o: "Observatory" })
+      : { h: "Hatchery", s: "Spawning Pool", e: "Extractor", v: "Evolution Chamber", d: "Hydralisk Den", c: "Creep Colony" };
+  const name = table[key];
+  return name ? kindId(name) : undefined;
+}
+
+function trainKey(building: string, key: string): number | undefined {
+  const table: Record<string, Record<string, string>> = {
+    "Command Center": { s: "SCV" },
+    Barracks: { m: "Marine", f: "Firebat", c: "Medic", g: "Ghost" },
+    Factory: { v: "Vulture", t: "Siege Tank", g: "Goliath" },
+    Starport: { w: "Wraith", d: "Dropship", v: "Science Vessel", b: "Battlecruiser", y: "Valkyrie" },
+    Nexus: { p: "Probe" },
+    Gateway: { z: "Zealot", d: "Dragoon", t: "High Templar", k: "Dark Templar" },
+    "Robotics Facility": { s: "Shuttle", v: "Reaver", o: "Observer" },
+    Stargate: { s: "Scout", c: "Carrier", a: "Arbiter", o: "Corsair" },
+    Hatchery: { d: "Drone", z: "Zergling", o: "Overlord", h: "Hydralisk", m: "Mutalisk", s: "Scourge" },
+    Lair: { d: "Drone", z: "Zergling", o: "Overlord", h: "Hydralisk", m: "Mutalisk", q: "Queen" },
+    Hive: { d: "Drone", z: "Zergling", o: "Overlord", h: "Hydralisk", u: "Ultralisk", f: "Defiler" },
+  };
+  const name = table[building]?.[key];
+  return name ? kindId(name) : undefined;
+}
+
+function abilityKey(name: string, key: string): string | null {
+  const table: Record<string, Record<string, string>> = {
+    Marine: { t: "stim" },
+    Firebat: { t: "stim" },
+    Ghost: { c: "cloak", l: "lockdown" },
+    Wraith: { c: "cloak" },
+    "Siege Tank": { o: "siege" },
+    Vulture: { i: "mine" },
+    "Science Vessel": { i: "irradiate", e: "emp" },
+    Battlecruiser: { y: "yamato" },
+    "High Templar": { t: "storm" },
+    "Dark Archon": { e: "maelstrom", f: "feedback", c: "mindcontrol" },
+    Arbiter: { t: "stasis", r: "recall" },
+    Corsair: { d: "disruption" },
+    Queen: { e: "ensnare", b: "broodling" },
+    Defiler: { g: "plague", w: "swarm", c: "consume" },
+    Zergling: { u: "burrow" },
+    Hydralisk: { u: "burrow" },
+    Drone: { u: "burrow" },
+    Medic: { a: "heal" },
+  };
+  return table[name]?.[key] || null;
 }
 
 function abilityFor(name: string): string | null {

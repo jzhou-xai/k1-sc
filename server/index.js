@@ -118,6 +118,8 @@ wss.on("connection", (ws) => {
         room.host = next;
         if (next < 0) { clearRoom(room); return; }
       }
+    } else if (!room.slots.some((s) => s.kind === "human" && s.ws)) {
+      room.emptySince = Date.now();
     }
     broadcast(room, roomView(room));
   });
@@ -168,6 +170,7 @@ function handle(ws, msg) {
       if (idx >= 0) {
         room.slots[idx].ws = ws;
         room.slots[idx].droppedAt = 0;
+        room.emptySince = 0;
         ws.room = room.code;
         ws.slot = idx;
         send(ws, { type: "joined", code: room.code, slot: idx, token: msg.token, started: room.started });
@@ -265,6 +268,7 @@ function handle(ws, msg) {
 }
 
 function tick(room) {
+  if (room.started && room.emptySince && Date.now() - room.emptySince > 60000) { clearRoom(room); return; }
   if (!room.started || room.busy || !room.worker) return;
   room.busy = true;
   room.worker.postMessage({ type: "tick", players: room.playSlots.length });
