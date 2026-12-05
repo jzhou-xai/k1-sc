@@ -168,6 +168,8 @@ pub struct Game {
     walk_h: i32,
     creep: Vec<u8>,
     pending: Vec<(u8, Command)>,
+    bins: Vec<Vec<u16>>,
+    bin_w: i32,
 }
 
 impl Game {
@@ -193,6 +195,8 @@ impl Game {
             walk_h,
             creep: vec![0; 0],
             pending: Vec::new(),
+            bins: Vec::new(),
+            bin_w: 1,
         };
         game.creep = vec![0; (game.map.tiles_w * game.map.tiles_h) as usize];
         game.rebuild_walk();
@@ -279,8 +283,10 @@ impl Game {
             self.apply(p, c);
         }
         self.tick_production();
+        self.rebuild_bins();
         self.tick_orders();
         self.separate();
+        self.rebuild_bins();
         self.tick_combat();
         self.tick_fields();
         self.tick_status();
@@ -1103,9 +1109,22 @@ impl Game {
         let cx = a.pixel_x() / cell;
         let cy = a.pixel_y() / cell;
         let reach = (range / cell) + 1;
-        for u in &self.units {
-            if !u.alive || u.inside != 0 || u.owner == a.owner || u.owner == 255 { continue; }
-            if ((u.pixel_x() / cell) - cx).abs() > reach || ((u.pixel_y() / cell) - cy).abs() > reach { continue; }
+        let mut candidates: Vec<u16> = Vec::new();
+        if self.bins.is_empty() {
+            candidates.extend(self.units.iter().map(|u| u.id));
+        } else {
+            for oy in -reach..=reach {
+                for ox in -reach..=reach {
+                    let x = cx + ox;
+                    let y = cy + oy;
+                    if x < 0 || y < 0 || x >= self.bin_w { continue; }
+                    let i = (y * self.bin_w + x) as usize;
+                    if let Some(bin) = self.bins.get(i) { candidates.extend_from_slice(bin); }
+                }
+            }
+        }
+        for id in candidates {
+            let Some(u) = self.unit(id) else { continue };
             if self.allied(a.owner, u.owner) { continue; }
             if u.burrowed || u.cloaked {
                 if !self.detected_by(a.owner, u) { continue; }
@@ -1658,6 +1677,21 @@ impl Game {
             }
         }
         None
+    }
+
+    fn rebuild_bins(&mut self) {
+        let cell = 96;
+        let w = self.map.pixel_w() / cell + 2;
+        let h = self.map.pixel_h() / cell + 2;
+        self.bin_w = w;
+        self.bins.clear();
+        self.bins.resize(w as usize * h as usize, Vec::new());
+        for u in &self.units {
+            if !u.alive || u.inside != 0 { continue; }
+            let x = (u.pixel_x() / cell).clamp(0, w - 1);
+            let y = (u.pixel_y() / cell).clamp(0, h - 1);
+            self.bins[(y * w + x) as usize].push(u.id);
+        }
     }
 
     fn rebuild_walk(&mut self) {

@@ -417,7 +417,7 @@ Events are short: alert position, unit completed, under attack, not enough miner
 
 Measured on this machine after the first playable build:
 
-- Eight-player stress on Ash Ring, about 1,187 live units: simulation 7.99 ms per logical frame, eight fog-filtered snapshots 0.14 ms. The simulation meets the 8 ms budget. The client renderer is Canvas 2D, not WebGL2. It draws the visible tile window and units; a WebGL2 pass is still the intended renderer.
+- Eight-player stress on Ash Ring, about 1,325 live units after 260 frames: simulation 4.32 ms per logical frame, eight fog-filtered snapshots 0.15 ms. The simulation meets the 8 ms budget. The client renderer is Canvas 2D, not WebGL2. It draws the visible tile window and units; a WebGL2 pass is still the intended renderer.
 - The command card exposes build and train actions. Not every Brood War letter hotkey is bound yet. Right-click, attack-move, move, stop, hold, patrol, gather, control groups, and camera keys are bound.
 - The server issues a reconnect token. The current browser client does not automatically rejoin after a dropped socket.
 - Lobby team assignment defaults to free-for-all. A team picker is not on the lobby screen yet.
