@@ -1,5 +1,6 @@
 import { parseSnap, type Snap, type UnitView } from "./parse";
 import { sfx, startMusic, unlockAudio, setMuted } from "./audio";
+import { GlView, quad, hex } from "./gl";
 
 type Wasm = {
   default: () => Promise<void>;
@@ -44,6 +45,7 @@ let last = 0;
 let mouse = { x: 0, y: 0, down: false, sx: 0, sy: 0 };
 let alertAt: { x: number; y: number } | null = null;
 const messages: string[] = [];
+let glView: GlView | null = null;
 
 async function loadWasm() {
   if (wasm) return;
@@ -183,6 +185,7 @@ function showGame() {
   const canvas = document.getElementById("view") as HTMLCanvasElement;
   canvas.width = innerWidth;
   canvas.height = innerHeight;
+  try { glView = new GlView(canvas); } catch { glView = null; }
   canvas.oncontextmenu = (e) => e.preventDefault();
   canvas.onmousedown = onDown;
   canvas.onmouseup = onUp;
@@ -526,8 +529,9 @@ function moveCam() {
 function draw() {
   const canvas = document.getElementById("view") as HTMLCanvasElement | null;
   if (!canvas || !snap) return;
-  const ctx = canvas.getContext("2d")!;
   const w = canvas.width, h = canvas.height;
+  if (glView) { drawGl(w, h); return; }
+  const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = "#05070a";
   ctx.fillRect(0, 0, w, h);
   const t0x = Math.floor(cam.x / 32), t0y = Math.floor(cam.y / 32);
@@ -583,6 +587,38 @@ function draw() {
     ctx.strokeStyle = "#d7ffb0";
     ctx.strokeRect(mouse.sx, mouse.sy, mouse.x - mouse.sx, mouse.y - mouse.sy);
   }
+  const top = document.getElementById("topbar");
+  if (top) top.textContent = `Minerals ${snap.minerals}   Gas ${snap.gas}   Supply ${Math.floor(snap.supplyUsed / 2)}/${Math.floor(snap.supplyCap / 2)}`;
+  drawMinimap();
+}
+
+function drawGl(w: number, h: number) {
+  if (!glView || !snap) return;
+  const verts: number[] = [];
+  const t0x = Math.floor(cam.x / 32), t0y = Math.floor(cam.y / 32);
+  const t1x = Math.ceil((cam.x + w) / 32), t1y = Math.ceil((cam.y + h) / 32);
+  for (let ty = t0y; ty <= t1y; ty++) {
+    for (let tx = t0x; tx <= t1x; tx++) {
+      if (tx < 0 || ty < 0 || tx >= snap.mapW || ty >= snap.mapH) continue;
+      const fog = snap.fog[ty * snap.mapW + tx];
+      const creep = snap.creep[ty * snap.mapW + tx];
+      let rgb: [number, number, number] = creep ? [0.23, 0.16, 0.16] : ((tx + ty) & 1) ? [0.11, 0.16, 0.19] : [0.09, 0.14, 0.17];
+      if (fog === 0) rgb = [0.02, 0.03, 0.04];
+      else if (fog === 1) rgb = creep ? [0.14, 0.11, 0.11] : [0.06, 0.09, 0.11];
+      quad(verts, tx * 32 - cam.x, ty * 32 - cam.y, 32, 32, rgb[0], rgb[1], rgb[2]);
+    }
+  }
+  for (const u of snap.units) {
+    if (u.owner !== mySlot && u.owner !== 255 && fogAt(u.x, u.y) !== 2) continue;
+    const k = kind(u.kind);
+    const color = u.owner === 255 ? (k?.name === "Minerals" ? "#6ec6ff" : "#7ddea0") : COLORS[u.owner % COLORS.length];
+    const [r, g, b] = hex(color);
+    const sx = u.x - cam.x, sy = u.y - cam.y;
+    if (k?.building) quad(verts, sx - k.tw * 16, sy - k.th * 16, k.tw * 32, k.th * 32, r, g, b, (u.flags & 8) ? 0.7 : 1);
+    else quad(verts, sx - 7, sy - 7, 14, 14, r, g, b, ((u.flags & 1) || (u.flags & 2)) ? 0.45 : 1);
+    if (selected.has(u.id)) quad(verts, sx - 11, sy - 11, 22, 2, 0.84, 1, 0.69);
+  }
+  glView.draw(w, h, verts);
   const top = document.getElementById("topbar");
   if (top) top.textContent = `Minerals ${snap.minerals}   Gas ${snap.gas}   Supply ${Math.floor(snap.supplyUsed / 2)}/${Math.floor(snap.supplyCap / 2)}`;
   drawMinimap();

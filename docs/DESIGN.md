@@ -417,7 +417,7 @@ Events are short: alert position, unit completed, under attack, not enough miner
 
 Measured on this machine after the first playable build:
 
-- Eight-player stress on Ash Ring, about 1,325 live units after 260 frames: simulation 4.32 ms per logical frame, eight fog-filtered snapshots 0.15 ms. The simulation meets the 8 ms budget. The client renderer is Canvas 2D, not WebGL2. It draws the visible tile window and units; a WebGL2 pass is still the intended renderer.
+- Eight-player stress on Ash Ring, about 1,325 live units after 260 frames: simulation 4.32 ms per logical frame, eight fog-filtered snapshots 0.15 ms. The simulation meets the 8 ms budget. The client draws the battlefield with WebGL when the browser provides it, and falls back to Canvas 2D otherwise. The WebGL path has not been visually checked in a browser on this machine.
 - Build, train, and the main ability letters are bound. A worker uses B or V, then the building letter. Not every research key is bound.
 - A dropped multiplayer client retries the room with its reconnect token. A started room with no connected human is removed after 60 seconds.
 - Lobby team assignment defaults to free-for-all. A team picker is not on the lobby screen yet.
