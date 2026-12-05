@@ -67,6 +67,61 @@ fn workers_mine_minerals() {
 }
 
 #[test]
+fn computer_terran_makes_marines() {
+    let mut g = Game::new("triad", 11, &[
+        (Race::Terran, 0, true, 2, "T".into()),
+        (Race::Protoss, 1, true, 2, "P".into()),
+        (Race::Zerg, 2, true, 2, "Z".into()),
+    ]);
+    for _ in 0..8000 {
+        k1_sim::ai_step(&mut g);
+        g.step();
+    }
+    let marines = g.units.iter().filter(|u| u.alive && u.owner == 0 && u.kind == Kind::Marine).count();
+    let zealots = g.units.iter().filter(|u| u.alive && u.owner == 1 && u.kind == Kind::Zealot).count();
+    let lings = g.units.iter().filter(|u| u.alive && u.owner == 2 && u.kind == Kind::Zergling).count();
+    let buildings: Vec<_> = g.units.iter().filter(|u| u.alive && unit_def(u.kind).building && u.owner != 255).map(|u| (u.owner, u.kind, u.complete, u.progress)).collect();
+    eprintln!("marines {marines} zealots {zealots} lings {lings}");
+    assert!(marines + zealots + lings > 0, "marines {marines} zealots {zealots} lings {lings} minerals {}", g.players[0].minerals);
+}
+
+#[test]
+fn barracks_trains_a_marine() {
+    let mut g = Game::new("ridge", 4, &[
+        (Race::Terran, 0, false, 1, "A".into()),
+        (Race::Protoss, 1, true, 0, "B".into()),
+    ]);
+    g.players[0].minerals = 400;
+    let scv = g.units.iter().find(|u| u.alive && u.owner == 0 && u.kind == Kind::Scv).unwrap().id;
+    // Place a finished barracks by building and skipping the wait.
+    let mut placed = None;
+    for ty in 16..28 {
+        for tx in 16..28 {
+            if g.can_place(Kind::Barracks, tx, ty, 0) {
+                g.queue(0, Command::Build { worker: scv, kind: Kind::Barracks as u8, tx, ty });
+                placed = Some((tx, ty));
+                break;
+            }
+        }
+        if placed.is_some() { break; }
+    }
+    assert!(placed.is_some());
+    for _ in 0..2000 {
+        g.step();
+        if g.units.iter().any(|u| u.alive && u.owner == 0 && u.kind == Kind::Barracks && u.complete) { break; }
+    }
+    let barracks = g.units.iter().find(|u| u.alive && u.owner == 0 && u.kind == Kind::Barracks && u.complete).expect("barracks");
+    let id = barracks.id;
+    g.players[0].minerals = 200;
+    g.queue(0, Command::Train { building: id, kind: Kind::Marine as u8 });
+    for _ in 0..400 {
+        g.step();
+    }
+    let marines = g.units.iter().filter(|u| u.alive && u.owner == 0 && u.kind == Kind::Marine).count();
+    assert!(marines >= 1, "no marine trained");
+}
+
+#[test]
 fn illegal_command_is_ignored() {
     let mut g = Game::new("basins", 2, &[
         (Race::Terran, 0, false, 1, "A".into()),

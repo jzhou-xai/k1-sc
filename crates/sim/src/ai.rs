@@ -58,14 +58,25 @@ pub fn think(game: &mut Game, player: u8) {
         Race::Protoss => Kind::Pylon,
         Race::Zerg => Kind::Overlord,
     };
-    if cap - used < 4 && minerals >= 100 {
+    let supply_pending = game.units.iter().any(|u| {
+        u.alive && u.owner == player && (
+            matches!(u.order, Order::BuildSite { kind, .. } if kind == supply_building)
+            || (u.kind == Kind::Egg && u.morph_to == Some(Kind::Overlord))
+            || (!u.complete && u.kind == supply_building)
+        )
+    });
+    if cap - used < 6 && !supply_pending {
         if race == Race::Zerg {
-            if let Some(h) = halls.first() {
-                game.queue(player, Command::Train { building: *h, kind: Kind::Overlord as u8 });
+            if minerals >= 100 {
+                if let Some(h) = halls.first() {
+                    game.queue(player, Command::Train { building: *h, kind: Kind::Overlord as u8 });
+                }
             }
-        } else if let Some(w) = workers.first() {
-            if let Some((tx, ty)) = build_spot(game, player, supply_building) {
-                game.queue(player, Command::Build { worker: *w, kind: supply_building as u8, tx, ty });
+        } else if minerals >= 100 {
+            if let Some(w) = workers.iter().copied().find(|id| game.unit(*id).map(|u| matches!(u.order, Order::Gather { .. } | Order::Idle | Order::Return)).unwrap_or(false)) {
+                if let Some((tx, ty)) = build_spot(game, player, supply_building) {
+                    game.queue(player, Command::Build { worker: w, kind: supply_building as u8, tx, ty });
+                }
             }
         }
     }
@@ -114,8 +125,13 @@ pub fn think(game: &mut Game, player: u8) {
     cast_spells(game, player);
 }
 
+fn building_up(game: &Game, player: u8, kind: Kind) -> bool {
+    game.units.iter().any(|u| u.alive && u.owner == player && u.kind == kind)
+        || game.units.iter().any(|u| u.alive && u.owner == player && matches!(u.order, crate::game::Order::BuildSite { kind: k, .. } if k == kind))
+}
+
 fn terran(game: &mut Game, player: u8, difficulty: u8, minerals: i32, gas: i32, workers: &[u16], halls: &[u16]) {
-    let has = |g: &Game, k: Kind| g.units.iter().any(|u| u.alive && u.owner == player && u.kind == k);
+    let has = |g: &Game, k: Kind| building_up(g, player, k);
     let complete = |g: &Game, k: Kind| g.units.iter().any(|u| u.alive && u.complete && u.owner == player && u.kind == k);
     if !has(game, Kind::Barracks) && minerals >= 150 {
         if let (Some(w), Some((tx, ty))) = (workers.first(), build_spot(game, player, Kind::Barracks)) {
@@ -139,8 +155,9 @@ fn terran(game: &mut Game, player: u8, difficulty: u8, minerals: i32, gas: i32, 
         }
     }
     if complete(game, Kind::Barracks) && minerals >= 50 {
-        if let Some(b) = game.units.iter().find(|u| u.alive && u.complete && u.owner == player && u.kind == Kind::Barracks && u.queue.len() < 2) {
-            game.queue(player, Command::Train { building: b.id, kind: Kind::Marine as u8 });
+        let barracks: Vec<u16> = game.units.iter().filter(|u| u.alive && u.complete && u.owner == player && u.kind == Kind::Barracks && u.queue.len() < 3).map(|u| u.id).collect();
+        for id in barracks {
+            game.queue(player, Command::Train { building: id, kind: Kind::Marine as u8 });
         }
     }
     if difficulty > 0 && complete(game, Kind::Barracks) && !has(game, Kind::Factory) && minerals >= 200 && gas >= 100 {
@@ -177,7 +194,7 @@ fn terran(game: &mut Game, player: u8, difficulty: u8, minerals: i32, gas: i32, 
 }
 
 fn protoss(game: &mut Game, player: u8, difficulty: u8, minerals: i32, gas: i32, workers: &[u16], halls: &[u16]) {
-    let has = |g: &Game, k: Kind| g.units.iter().any(|u| u.alive && u.owner == player && u.kind == k);
+    let has = |g: &Game, k: Kind| building_up(g, player, k);
     let complete = |g: &Game, k: Kind| g.units.iter().any(|u| u.alive && u.complete && u.owner == player && u.kind == k);
     if !has(game, Kind::Pylon) && minerals >= 100 {
         if let (Some(w), Some((tx, ty))) = (workers.first(), build_spot(game, player, Kind::Pylon)) {
@@ -190,9 +207,10 @@ fn protoss(game: &mut Game, player: u8, difficulty: u8, minerals: i32, gas: i32,
         }
     }
     if complete(game, Kind::Gateway) && minerals >= 100 {
-        if let Some(b) = game.units.iter().find(|u| u.alive && u.complete && u.owner == player && u.kind == Kind::Gateway && u.queue.len() < 2) {
-            let kind = if difficulty > 0 && complete(game, Kind::CyberneticsCore) && gas >= 50 { Kind::Dragoon } else { Kind::Zealot };
-            game.queue(player, Command::Train { building: b.id, kind: kind as u8 });
+        let gates: Vec<u16> = game.units.iter().filter(|u| u.alive && u.complete && u.owner == player && u.kind == Kind::Gateway && u.queue.len() < 3).map(|u| u.id).collect();
+        let kind = if difficulty > 0 && complete(game, Kind::CyberneticsCore) && gas >= 50 { Kind::Dragoon } else { Kind::Zealot };
+        for id in gates {
+            game.queue(player, Command::Train { building: id, kind: kind as u8 });
         }
     }
     if complete(game, Kind::Gateway) && !has(game, Kind::Assimilator) && minerals >= 100 {
@@ -213,7 +231,7 @@ fn protoss(game: &mut Game, player: u8, difficulty: u8, minerals: i32, gas: i32,
 }
 
 fn zerg(game: &mut Game, player: u8, difficulty: u8, minerals: i32, gas: i32, halls: &[u16]) {
-    let has = |g: &Game, k: Kind| g.units.iter().any(|u| u.alive && u.owner == player && u.kind == k);
+    let has = |g: &Game, k: Kind| building_up(g, player, k);
     let complete = |g: &Game, k: Kind| g.units.iter().any(|u| u.alive && u.complete && u.owner == player && u.kind == k);
     if !has(game, Kind::SpawningPool) && minerals >= 200 {
         let drones: Vec<u16> = game.units.iter().filter(|u| u.alive && u.owner == player && u.kind == Kind::Drone).map(|u| u.id).collect();
@@ -221,11 +239,9 @@ fn zerg(game: &mut Game, player: u8, difficulty: u8, minerals: i32, gas: i32, ha
             game.queue(player, Command::Build { worker: *w, kind: Kind::SpawningPool as u8, tx, ty });
         }
     }
-    if complete(game, Kind::SpawningPool) {
-        if let Some(h) = halls.first() {
-            if minerals >= 50 {
-                game.queue(player, Command::Train { building: *h, kind: Kind::Zergling as u8 });
-            }
+    if complete(game, Kind::SpawningPool) && minerals >= 50 {
+        for h in halls {
+            game.queue(player, Command::Train { building: *h, kind: Kind::Zergling as u8 });
         }
     }
     if complete(game, Kind::SpawningPool) && !has(game, Kind::Extractor) && minerals >= 50 {

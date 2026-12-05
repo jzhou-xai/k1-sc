@@ -403,21 +403,29 @@ impl Game {
     }
 
     fn train(&mut self, player: u8, building: u16, kind_u: u8) {
+        let dbg = false;
         let Some(kind) = Kind::from_u8(kind_u) else { return };
-        let Some(b) = self.unit(building).cloned() else { return };
-        if b.owner != player || !b.complete || !b.alive { return; }
+        let Some(b) = self.unit(building).cloned() else { if dbg { eprintln!("no building {building}"); } return };
+        if b.owner != player || !b.complete || !b.alive { if dbg { eprintln!("reject building owner {} complete {} alive {}", b.owner, b.complete, b.alive); } return; }
         let prod = producer_of(kind);
         let hatch = matches!(b.kind, Kind::Hatchery | Kind::Lair | Kind::Hive);
-        if prod != Some(b.kind) && !(hatch && prod == Some(Kind::Hatchery)) { return; }
-        if !self.tech_ok(player, kind) { return; }
+        if prod != Some(b.kind) && !(hatch && prod == Some(Kind::Hatchery)) { if dbg { eprintln!("wrong producer {:?} for {:?}", b.kind, kind); } return; }
+        if !self.tech_ok(player, kind) { if dbg { eprintln!("tech fail {:?}", kind); } return; }
         let d = unit_def(kind);
         if self.players[player as usize].minerals < d.minerals as i32 || self.players[player as usize].gas < d.gas as i32 { 
             self.note(player, 3, b.pixel_x(), b.pixel_y(), "Not enough resources");
             return;
         }
-        let (used, cap) = self.supply(player);
+        let (mut used, cap) = self.supply(player);
+        for b in &self.units {
+            if !b.alive || b.owner != player { continue; }
+            for q in &b.queue {
+                used += unit_def(*q).supply as i32 * if *q == Kind::Zergling || *q == Kind::Scourge { 2 } else { 1 };
+            }
+        }
         let need = if kind == Kind::Zergling || kind == Kind::Scourge { d.supply as i32 * 2 } else { d.supply as i32 };
         if used + need > cap {
+            if dbg { eprintln!("supply {used}+{need} > {cap}"); }
             self.note(player, 4, b.pixel_x(), b.pixel_y(), "Not enough supply");
             return;
         }
@@ -434,7 +442,8 @@ impl Game {
             if let Some(h) = self.unit_mut(building) { h.larva -= 1; }
             return;
         }
-        if b.queue.len() >= 5 { return; }
+        if b.queue.len() >= 5 { if dbg { eprintln!("queue full"); } return; }
+        if dbg { eprintln!("train ok {:?} at frame {}", kind, self.frame); }
         self.players[player as usize].minerals -= d.minerals as i32;
         self.players[player as usize].gas -= d.gas as i32;
         if let Some(b) = self.unit_mut(building) {
@@ -764,7 +773,8 @@ impl Game {
                 Order::BuildSite { kind, tx, ty } => {
                     let dest_x = (tx * TILE + unit_def(kind).tw as i32 * 16) * FP;
                     let dest_y = (ty * TILE + unit_def(kind).th as i32 * 16) * FP;
-                    if self.arrived(id, dest_x, dest_y, 28) {
+                    let reach = unit_def(kind).tw.max(unit_def(kind).th) as i32 * 16 + 24;
+                    if self.arrived(id, dest_x, dest_y, reach) {
                         let owner = self.unit(id).unwrap().owner;
                         self.place_building(owner, id, kind, tx, ty);
                     } else {
@@ -774,7 +784,8 @@ impl Game {
                 Order::Construct { site } => {
                     let Some(b) = self.unit(site).cloned() else { self.set_order(id, Order::Idle); continue };
                     if !b.alive || b.complete { self.set_order(id, Order::Idle); continue; }
-                    if !self.arrived(id, b.x, b.y, 36) { self.steer(id, b.x, b.y); }
+                    let reach = unit_def(b.kind).tw.max(unit_def(b.kind).th) as i32 * 16 + 24;
+                    if !self.arrived(id, b.x, b.y, reach) { self.steer(id, b.x, b.y); }
                 }
                 Order::Repair { target } => {
                     let Some(t) = self.unit(target).cloned() else { self.set_order(id, Order::Idle); continue };
