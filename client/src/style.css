@@ -1,0 +1,23 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body, #app { margin: 0; height: 100%; background: #07090d; color: #e7edf5; font-family: "Trebuchet MS", "Segoe UI", sans-serif; }
+button, select, input { font: inherit; color: inherit; background: #1a2433; border: 1px solid #3d516b; border-radius: 4px; padding: 6px 10px; }
+button { cursor: pointer; }
+button:hover { background: #24344a; }
+.menu { max-width: 760px; margin: 0 auto; padding: 48px 20px; }
+.menu h1 { font-weight: 600; letter-spacing: 0.04em; margin: 0 0 6px; }
+.sub { color: #9fb0c5; margin-bottom: 24px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; align-items: center; }
+.panel { background: #101722; border: 1px solid #2a3b52; padding: 14px; margin-top: 12px; }
+#game { position: fixed; inset: 0; display: none; }
+canvas#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#hud { position: absolute; left: 0; right: 0; bottom: 0; height: 168px; display: grid; grid-template-columns: 180px 1fr 280px; gap: 8px; padding: 8px; pointer-events: none; }
+#hud > * { pointer-events: auto; background: rgba(8, 12, 18, 0.86); border: 1px solid #31445c; }
+#minimap { width: 164px; height: 148px; }
+#sel { padding: 8px; overflow: hidden; font-size: 13px; }
+#card { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 6px; }
+#card button { min-height: 42px; font-size: 12px; }
+#topbar { position: absolute; top: 8px; right: 12px; background: rgba(8,12,18,0.8); padding: 6px 10px; border: 1px solid #31445c; }
+#msgs { position: absolute; left: 12px; bottom: 180px; width: 360px; font-size: 13px; color: #d5e4c8; }
+#banner { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); font-size: 28px; display: none; background: rgba(0,0,0,0.7); padding: 12px 20px; }
+.err { color: #ffb4a8; }

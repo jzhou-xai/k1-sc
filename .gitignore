@@ -1,0 +1,11 @@
+/target
+/node_modules
+/client/node_modules
+/client/dist
+/client/node_modules
+/server/node_modules
+/server/wasm
+/client/public/wasm
+Cargo.lock
+*.log
+.DS_Store

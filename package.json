@@ -1,0 +1,11 @@
+{
+  "name": "k1-sc",
+  "private": true,
+  "scripts": {
+    "build:wasm": "bash scripts/build-wasm.sh",
+    "build:client": "npm --prefix client run build",
+    "build": "npm run build:wasm && npm run build:client",
+    "start": "bash scripts/start.sh",
+    "test": "cargo test -p k1-sim && cargo run -p k1-sim --release --bin k1-stress"
+  }
+}
